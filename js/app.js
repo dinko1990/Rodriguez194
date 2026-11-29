@@ -7,20 +7,33 @@ const money = n => n == null ? '' : '€' + Number(n).toLocaleString(S.lang === 
 const route = () => { const [r, id] = location.hash.replace(/^#\/?/, '').split('/'); return { r: r || 'home', id }; };
 const domains = () => canWrite() ? C.DOMAINS_ALL : C.DOMAINS_PUBLIC;
 
+// Friendly role label (uses i18n)
+const roleLabel = () => {
+  const r = roleOf();
+  const map = { god_admin: t('role_god_admin'), admin: t('role_admin'), viewer: t('role_viewer'), reporter: t('role_reporter') };
+  return map[r] || r;
+};
+
 function shell(r, body) {
   const a = k => r === k ? ' class="on"' : '';
   let nav = '';
   if (isStaff()) {
     nav = `<a href="#/dashboard"${a('dashboard')}>${t('nav_dash')}</a><a href="#/board"${a('board')}>${t('nav_board')}</a><a href="#/tasks"${a('tasks')}>${t('nav_tasks')}</a>` +
-      (canWrite() ? `<a href="#/report"${a('report')}>${t('nav_report')}</a>` : '') + `<a href="#/team"${a('team')}>${t('nav_team')}</a>`;
+      (canWrite() ? `<a href="#/report"${a('report')}>${t('nav_report')}</a>` : '') +
+      `<a href="#/team"${a('team')}>${t('nav_team')}</a>`;
   } else {
-    nav = `<a href="#/"${a('home')}>${t('nav_home')}</a><a href="#/report"${a('report')}>${t('nav_report')}</a>` + (S.user ? `<a href="#/my"${a('my')}>${t('nav_my')}</a>` : '');
+    nav = `<a href="#/"${a('home')}>${t('nav_home')}</a><a href="#/report"${a('report')}>${t('nav_report')}</a>` +
+      (S.user ? `<a href="#/my"${a('my')}>${t('nav_my')}</a>` : '');
   }
+  // After login: show name + role title in header
+  const userInfo = S.user
+    ? `<span class="who" title="${esc(S.profile?.email)}">${esc(S.profile?.full_name || S.profile?.email || '')} <em class="role-tag">${esc(roleLabel())}</em></span><button class="link" data-act="signout">${t('signout')}</button>`
+    : `<a class="btn sm" href="#/report">${t('signin')}</a>`;
   return `<header class="top"><a class="brand" href="#/"><svg viewBox="0 0 24 28" aria-hidden="true"><path d="M3 27V11a9 9 0 0 1 18 0v16z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 27V12a4 4 0 0 1 8 0v15" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
     <span><b>${esc(C.BUILDING_NAME)}</b><small>${esc(C.CITY)}</small></span></a>
     <nav>${nav}</nav>
     <div class="tools"><button class="lang" data-act="lang" aria-label="Language">${t('lang')}</button>
-    ${S.user ? `<span class="who" title="${esc(S.profile?.email)}">${esc(S.profile?.full_name || S.profile?.email || '')}</span><button class="link" data-act="signout">${t('signout')}</button>` : `<a class="btn sm" href="#/report">${t('signin')}</a>`}</div></header>
+    ${userInfo}</div></header>
     <main>${body}</main><footer><span>${esc(C.BUILDING_NAME)} · ${esc(C.CITY)}</span><span>${t('footer')}</span></footer>`;
 }
 
@@ -36,6 +49,7 @@ function loginBox(note) {
   const a = S.auth;
   if (a.step === 'otp') return `<form class="card form narrow" data-form="verify"><h2>${t('login_t')}</h2>
     <p class="muted">${t('code_sent')} <b>${esc(a.email)}</b></p>
+    <p class="muted small">${t('otp_check_spam')}</p>
     <label>${t('code_lbl')}<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus></label>
     <button class="btn">${t('verify')}</button>
     <p class="row-links"><button type="button" class="link" data-act="resend">${t('resend')}</button><button type="button" class="link" data-act="changeemail">${t('change_email')}</button></p></form>`;
@@ -48,8 +62,8 @@ function loginBox(note) {
 }
 
 function reportPage() {
+  // Must be logged in to report
   if (!S.user) return `<div class="center">${loginBox()}</div>`;
-  if (roleOf() === 'viewer') return `<div class="center"><div class="card narrow"><p>${t('viewer_no_report')}</p></div></div>`;
   if (S.flash) {
     const f = S.flash;
     return `<div class="center"><div class="card narrow thanks"><h2>${t('thanks_t')}</h2><p>${canWrite() ? t('thanks_admin') : t('thanks_d')}</p>
@@ -88,7 +102,7 @@ function dashPage() {
   return `<section class="page"><h2 class="ph">${t('dash_t')}<small>${t('hello')}, ${esc(S.profile.full_name || '')}</small></h2>
   <div class="stats">${STATUSES.map(s => `<button class="stat st-${s}" data-act="filter" data-s="${s}"><b>${cnt(s)}</b><span>${t('st_' + s)}</span></button>`).join('')}</div>
   <div class="cols"><div class="card"><h3>${t('awaiting')}</h3>${wait.length ? wait.map(x => `<div class="item"><button class="link left" data-act="open" data-id="${x.id}"><b>#${x.num} ${esc(x.title)}</b><span class="muted">${esc(dom(x.domain))} · ${esc(x.reporter_name || '')} · ${fmtDate(x.created_at)}</span></button>
-      ${canWrite() ? `<span class="btns"><button class="btn sm" data-act="approve" data-id="${x.id}">${t('approve')}</button><button class="btn ghost sm" data-act="dismiss" data-id="${x.id}">${t('dismiss')}</button></span>` : ''}</div>`).join('') : `<p class="muted">${t('nothing_wait')}</p>`}</div>
+      ${canApprove() ? `<span class="btns"><button class="btn sm" data-act="approve" data-id="${x.id}">${t('approve')}</button><button class="btn ghost sm" data-act="dismiss" data-id="${x.id}">${t('dismiss')}</button></span>` : ''}</div>`).join('') : `<p class="muted">${t('nothing_wait')}</p>`}</div>
   <div class="card"><h3>${t('top_prio')}</h3><p class="muted small">${t('top_prio_d')}</p>${top.map(x => `<div class="item"><button class="link left" data-act="open" data-id="${x.id}"><b>#${x.num} ${esc(x.title)}</b><span class="muted">${esc(dom(x.domain))}${x.cost_eur ? ' · ' + money(x.cost_eur) : ''}</span></button>${prioChip(x)}</div>`).join('')}
     ${unscored ? `<p class="muted small"><b>${unscored}</b> ${t('unscored')}</p>` : ''}</div></div>
   <div class="card"><h3>${t('by_domain')}</h3><div class="bars">${Object.entries(byDom).sort((a, b) => b[1] - a[1]).map(([d, n]) => `<div><span>${esc(dom(d))}</span><i style="width:${n / mx * 100}%"></i><em>${n}</em></div>`).join('')}</div></div></section>`;
@@ -102,7 +116,7 @@ function boardPage() {
       return `<div class="kcol st-${s}" data-col="${s}"><h3>${t('st_' + s)}<em>${items.length}</em></h3><div class="kbody">${items.map(x => `<article class="kcard" ${canWrite() ? 'draggable="true"' : ''} data-id="${x.id}">
         <button class="link left" data-act="open" data-id="${x.id}"><b>${esc(x.title)}</b></button><div class="meta"><span>#${x.num} · ${esc(dom(x.domain))}</span>${prioChip(x)}</div>
         ${x.source === 'reported' ? `<div class="meta small muted">${esc(x.reporter_name || '')}</div>` : ''}
-        ${s === 'to_approve' && canWrite() ? `<div class="btns"><button class="btn sm" data-act="approve" data-id="${x.id}">${t('approve')}</button><button class="btn ghost sm" data-act="dismiss" data-id="${x.id}">${t('dismiss')}</button></div>` : ''}</article>`).join('')}</div></div>`; }).join('')}</div></section>`;
+        ${s === 'to_approve' && canApprove() ? `<div class="btns"><button class="btn sm" data-act="approve" data-id="${x.id}">${t('approve')}</button><button class="btn ghost sm" data-act="dismiss" data-id="${x.id}">${t('dismiss')}</button></div>` : ''}</article>`).join('')}</div></div>`; }).join('')}</div></section>`;
 }
 
 function filtered() {
@@ -110,28 +124,43 @@ function filtered() {
   let L = S.tasks.filter(x => (f.status === 'all' || (f.status === 'open' ? OPEN.includes(x.status) : x.status === f.status))
     && (!f.domain || x.domain === f.domain)
     && (!q || (x.title + ' ' + (x.description || '') + ' ' + (x.assignee || '') + ' ' + (x.reporter_name || '')).toLowerCase().includes(q)));
-  L.sort(f.sort === 'num' ? (a, b) => a.num - b.num : f.sort === 'new' ? (a, b) => b.created_at.localeCompare(a.created_at) : (a, b) => (b.score ?? -1) - (a.score ?? -1) || a.num - b.num);
+  if (f.sort === 'title') {
+    L.sort((a, b) => a.title.localeCompare(b.title, S.lang === 'pt' ? 'pt' : 'en', { sensitivity: 'base' }));
+  } else if (f.sort === 'num') {
+    L.sort((a, b) => a.num - b.num);
+  } else if (f.sort === 'new') {
+    L.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  } else { // prio (default)
+    L.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.num - b.num);
+  }
   return L;
 }
+
 function tasksRows() {
   const L = filtered();
   if (!L.length) return `<p class="muted pad">${t('none')}</p>`;
-  return `<table><thead><tr><th>${t('c_num')}</th><th>${t('c_title')}</th><th>${t('c_domain')}</th><th>${t('c_status')}</th><th>${t('c_prio')}</th><th>${t('c_cost')}</th></tr></thead><tbody>${L.map(x => `<tr data-act="open" data-id="${x.id}">
+  return `<table><thead><tr>
+    <th data-sort="num" class="sortable${S.f.sort === 'num' ? ' sorted' : ''}">${t('c_num')}</th>
+    <th data-sort="title" class="sortable${S.f.sort === 'title' ? ' sorted' : ''}">${t('c_title')} <span class="sort-icon">${S.f.sort === 'title' ? '↑' : '⇅'}</span></th>
+    <th>${t('c_domain')}</th><th>${t('c_status')}</th><th>${t('c_prio')}</th><th>${t('c_cost')}</th></tr></thead>
+    <tbody>${L.map(x => `<tr data-act="open" data-id="${x.id}">
     <td class="num">${x.num}</td><td><b>${esc(x.title)}</b>${x.assignee ? `<small>${esc(x.assignee)}</small>` : ''}</td><td>${esc(dom(x.domain))}</td><td>${badge(x.status)}</td><td>${prioChip(x)}</td><td>${money(x.cost_eur)}</td></tr>`).join('')}</tbody></table>`;
 }
+
 function tasksPage() {
   const f = S.f;
   return `<section class="page wide"><div class="bar"><h2 class="ph">${t('tasks_t')}</h2>${canWrite() ? `<button class="btn" data-act="newtask">${t('new_task')}</button>` : ''}</div>
   <div class="filters"><input type="search" data-in="q" placeholder="${esc(t('search'))}" value="${esc(f.q)}">
     <select data-chg="fstatus">${opt('open', t('st_open'), f.status)}${STATUSES.map(s => opt(s, t('st_' + s), f.status)).join('')}${opt('all', t('st_all'), f.status)}</select>
     <select data-chg="fdomain">${opt('', t('all_domains'), f.domain)}${C.DOMAINS_ALL.map(d => opt(d, dom(d), f.domain)).join('')}</select>
-    <select data-chg="fsort">${opt('prio', t('sort_prio'), f.sort)}${opt('num', t('sort_num'), f.sort)}${opt('new', t('sort_new'), f.sort)}</select></div>
+    <select data-chg="fsort">${opt('prio', t('sort_prio'), f.sort)}${opt('num', t('sort_num'), f.sort)}${opt('title', t('sort_title'), f.sort)}${opt('new', t('sort_new'), f.sort)}</select></div>
   <div class="card tablewrap" id="rows">${tasksRows()}</div></section>`;
 }
 
 function teamPage() {
-  const rolesFor = cur => isOwner() ? ['admin', 'viewer', 'reporter'] : ['viewer', 'reporter'];
-  const editable = p => p.role !== 'owner' && p.id !== S.user.id && canWrite() && (isOwner() || p.role !== 'admin');
+  // god_admin can grant admin; admin can only grant viewer
+  const rolesFor = () => isGodAdmin() ? ['admin', 'viewer', 'reporter'] : ['viewer', 'reporter'];
+  const editable = p => p.role !== 'god_admin' && p.id !== S.user.id && canWrite() && (isGodAdmin() || p.role !== 'admin');
   const pend = S.grants.filter(g => !S.team.some(p => p.email === g.email));
   return `<section class="page"><h2 class="ph">${t('team_t')}<small>${t('team_d')}</small></h2>
   ${canWrite() ? `<form class="card inline" data-form="grant"><input type="email" name="email" required placeholder="${esc(t('invite_email'))}"><select name="role">${rolesFor().filter(r => r !== 'reporter').map(r => opt(r, t('role_' + r))).join('')}</select><button class="btn">${t('invite')}</button></form>` : ''}
@@ -161,7 +190,7 @@ function renderModal() {
       <label>${t('f_status')}<select name="status">${STATUSES.map(s => opt(s, t('st_' + s), x?.status || 'approved')).join('')}</select></label></div>
       <div class="row4"><label>${t('f_urgent')}${scoreSel('urgent', x?.urgent)}</label><label>${t('f_important')}${scoreSel('important', x?.important)}</label><label>${t('f_profit')}${scoreSel('profit', x?.profit)}</label><label>${t('f_ease')}${scoreSel('ease', x?.ease)}</label></div>
       <div class="row3"><label>${t('f_cost')}<input name="cost_eur" type="number" step="0.01" min="0" value="${x?.cost_eur ?? ''}"></label><label>${t('f_assignee')}<input name="assignee" value="${esc(x?.assignee)}"></label><label>${t('f_due')}<input name="due_date" type="date" value="${x?.due_date || ''}"></label></div>
-      <div class="foot">${x ? `<span class="muted small">${t('score')}: ${x.score ?? '—'} ${prioChip(x)}</span>` : '<span></span>'}<span class="btns">${x && isOwner() ? `<button type="button" class="btn ghost sm danger" data-act="delete" data-id="${x.id}">${t('delete')}</button>` : ''}<button class="btn">${t('save')}</button></span></div></form>`;
+      <div class="foot">${x ? `<span class="muted small">${t('score')}: ${x.score ?? '—'} ${prioChip(x)}</span>` : '<span></span>'}<span class="btns">${x && isGodAdmin() ? `<button type="button" class="btn ghost sm danger" data-act="delete" data-id="${x.id}">${t('delete')}</button>` : ''}<button class="btn">${t('save')}</button></span></div></form>`;
   } else {
     body = `<div class="read"><p class="mt">${badge(x.status)} <span class="muted">${esc(dom(x.domain))}${x.category ? ' · ' + esc(t('cat_' + x.category)) : ''}</span></p><p>${esc(x.description || '').replace(/\n/g, '<br>')}</p>
       ${isStaff() ? `<p class="muted small">${t('score')}: ${x.score ?? '—'} ${prioChip(x)} ${x.cost_eur ? ' · ' + money(x.cost_eur) : ''} ${x.assignee ? ' · ' + esc(x.assignee) : ''}</p>` : ''}</div>`;
@@ -170,9 +199,10 @@ function renderModal() {
   const hist = x ? `<h3>${t('history')}</h3><ul class="tl">${m.events.map(e => `<li class="ev-${e.type}"><div class="muted small"><b>${esc(e.actor_name || '')}</b> ${e.actor_role && e.actor_role !== 'reporter' ? '<em>' + esc(t('role_' + e.actor_role)) + '</em> ' : ''}· ${fmtDate(e.created_at)}${e.is_public ? '' : ' · 🔒'}</div>
       ${e.type === 'comment' ? `<p>${esc(e.body).replace(/\n/g, '<br>')}</p>` : e.type === 'created' ? `<p>${t('ev_created')}</p>` : e.type === 'status' ? `<p>${t('ev_status')}: ${e.from_status ? badge(e.from_status) + ' → ' : ''}${badge(e.to_status)}</p>` : `<p>${t('ev_edit')}</p>`}</li>`).join('')}</ul>
     ${(w || S.user?.id === x.created_by) ? `<form class="cmt" data-form="comment"><textarea name="body" rows="2" required placeholder="${esc(t('comment_ph'))}"></textarea><div class="foot">${w ? `<label class="chk"><input type="checkbox" name="pub" ${x.source === 'reported' ? 'checked' : ''}> ${t('comment_pub')}</label>` : '<span></span>'}<button class="btn sm">${t('add_comment')}</button></div></form>` : ''}` : '';
-  const quick = x && x.status === 'to_approve' && w ? `<div class="approve"><button class="btn" data-act="approve" data-id="${x.id}">${t('approve')}</button><button class="btn ghost" data-act="dismiss" data-id="${x.id}">${t('dismiss')}</button></div>` : '';
+  const quick = x && x.status === 'to_approve' && canApprove() ? `<div class="approve"><button class="btn" data-act="approve" data-id="${x.id}">${t('approve')}</button><button class="btn ghost" data-act="dismiss" data-id="${x.id}">${t('dismiss')}</button></div>` : '';
   el.innerHTML = `<div class="overlay" data-act="closemodal"><div class="sheet" role="dialog" aria-modal="true" data-stop><button class="x" data-act="closemodal" aria-label="${t('close')}">×</button>${head}${info}${stamp}${quick}${body}${atts}${hist}</div></div>`;
 }
+
 async function openTask(id) {
   try {
     let task = id ? S.tasks.find(x => x.id === id) : null;
@@ -194,7 +224,7 @@ async function render() {
   if (!configured) { $('#app').innerHTML = `<div class="center"><div class="card narrow"><p>${t('setup')}</p></div></div>`; return; }
   try {
     const staffPage = ['dashboard', 'board', 'tasks', 'task', 'team'].includes(r);
-    if (S.user && !S.loaded && (staffPage || r === 'my')) await loadTasks();
+    if (S.user && !S.loaded && (staffPage || r === 'my' || r === 'report')) await loadTasks();
     if (S.user && isStaff() && !S.team.length) await loadTeam();
     if (staffPage && !S.user) body = `<div class="center">${loginBox(t('gate_staff'))}</div>`;
     else if (staffPage && !isStaff()) body = `<div class="center"><div class="card narrow"><p>${t('no_access')}</p></div></div>`;
@@ -270,6 +300,10 @@ const ACT = {
 async function refresh(id) { if (S.modal?.task?.id === id) await openTask(id); render(); }
 
 document.addEventListener('click', async ev => {
+  // Column header sort click
+  const th = ev.target.closest('th[data-sort]');
+  if (th) { S.f.sort = th.dataset.sort; $('#rows').innerHTML = tasksRows(); return; }
+
   const el = ev.target.closest('[data-act]'); if (!el) return;
   const fn = ACT[el.dataset.act]; if (!fn) return;
   try { await fn(el, ev); } catch (e) { fail(e); }
