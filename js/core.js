@@ -18,10 +18,16 @@ const S = {
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const roleOf = () => S.profile?.role || 'guest';
-const isStaff = () => ['owner', 'admin', 'viewer'].includes(roleOf());
-const canWrite = () => ['owner', 'admin'].includes(roleOf());
-const isOwner = () => roleOf() === 'owner';
+const roleOf  = () => S.profile?.role || 'guest';
+// staff = god_admin | admin | viewer
+const isStaff = () => ['god_admin', 'admin', 'viewer'].includes(roleOf());
+// can write / approve = god_admin | admin
+const canWrite  = () => ['god_admin', 'admin'].includes(roleOf());
+const canApprove = () => ['god_admin', 'admin'].includes(roleOf());
+// god_admin is the top role
+const isGodAdmin = () => roleOf() === 'god_admin';
+// everyone who is logged in can report (reporter, viewer, admin, god_admin)
+const canReport  = () => !!S.user;
 
 // priority: weighted score (urgent×3 + important×2 + profit + ease, max 21) → P1..P4
 function prio(x) {
@@ -47,7 +53,14 @@ async function loadProfile() {
 }
 async function sendCode() {
   const a = S.auth;
-  const { error } = await sb.auth.signInWithOtp({ email: a.email, options: { shouldCreateUser: true, data: { full_name: a.name } } });
+  const { error } = await sb.auth.signInWithOtp({
+    email: a.email,
+    options: {
+      shouldCreateUser: true,
+      data: { full_name: a.name },
+      emailRedirectTo: undefined   // OTP flow, not magic link
+    }
+  });
   if (error) throw error;
   a.step = 'otp';
 }
@@ -104,7 +117,8 @@ async function createReport(d, files) {
   const row = {
     title: d.title.trim(), description: d.description?.trim() || null, domain: d.domain || null,
     category: d.category || null, reported_urgency: d.urgency || 'normal',
-    status: canWrite() ? 'approved' : 'to_approve'          // admins open issues directly
+    // admins/god_admin open directly approved; everyone else goes to review queue
+    status: canWrite() ? 'approved' : 'to_approve'
   };
   const { data, error } = await sb.from('tasks').insert(row).select('id,num').single();
   if (error) throw error;
